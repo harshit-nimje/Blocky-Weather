@@ -423,6 +423,8 @@ class WeatherRepository(
     airQuality: OpenMeteoAirQualityResponse? = null,
   ): WeatherForecast {
     val current = resp.current
+    // Without a current temperature there is nothing truthful to show; fail and keep the cache.
+    val currentTemp = checkNotNull(current?.temperature2m) { "Response has no current temperature" }
     val hourlyDto = resp.hourly
     val dailyDto = resp.daily
 
@@ -439,13 +441,14 @@ class WeatherRepository(
       }
 
     val currentUv = hourlyDto?.uvIndex?.getOrNull(startIdx) ?: 0.0
-    val currentVisibility = hourlyDto?.visibility?.getOrNull(startIdx) ?: 10000.0
-    val currentDewPoint = hourlyDto?.dewPoint2m?.getOrNull(startIdx) ?: 10.0
+    val currentVisibility = hourlyDto?.visibility?.getOrNull(startIdx)
+    val currentDewPoint = hourlyDto?.dewPoint2m?.getOrNull(startIdx)
 
     val hourlyPoints =
       if (hourlyDto != null) {
         val endIdx = (startIdx + 24).coerceAtMost(hourlyDto.time.size)
-        (startIdx until endIdx).mapIndexed { offset, idx ->
+        (startIdx until endIdx).mapIndexedNotNull { offset, idx ->
+          val temp = hourlyDto.temperature2m.getOrNull(idx) ?: return@mapIndexedNotNull null
           val rawTime = hourlyDto.time[idx]
           val hourStr = rawTime.substringAfter('T', "00:00").take(5)
           val hIsDay = (hourlyDto.isDay.getOrNull(idx) ?: 1) == 1
@@ -453,7 +456,7 @@ class WeatherRepository(
           HourlyPoint(
             timeIso = rawTime,
             hourLabel = if (offset == 0) "NOW" else hourStr,
-            tempC = hourlyDto.temperature2m.getOrNull(idx) ?: (current?.temperature2m ?: 20.0),
+            tempC = temp,
             precipProbPercent = hourlyDto.precipitationProbability.getOrNull(idx) ?: 0,
             precipMm = hourlyDto.precipitation.getOrNull(idx) ?: 0.0,
             windSpeedKmh = hourlyDto.windSpeed10m.getOrNull(idx) ?: 0.0,
@@ -472,7 +475,9 @@ class WeatherRepository(
 
     val dailyPoints =
       if (dailyDto != null) {
-        dailyDto.time.indices.map { idx ->
+        dailyDto.time.indices.mapNotNull { idx ->
+          val minC = dailyDto.temperature2mMin.getOrNull(idx) ?: return@mapNotNull null
+          val maxC = dailyDto.temperature2mMax.getOrNull(idx) ?: return@mapNotNull null
           val dateStr = dailyDto.time[idx]
           val parsedDate = runCatching { inDateFormat.parse(dateStr) }.getOrNull()
           val dayLabel =
@@ -488,10 +493,10 @@ class WeatherRepository(
             dateIso = dateStr,
             dayLabel = dayLabel,
             dateShort = dateShort,
-            tempMinC = dailyDto.temperature2mMin.getOrNull(idx) ?: 12.0,
-            tempMaxC = dailyDto.temperature2mMax.getOrNull(idx) ?: 22.0,
-            apparentMinC = dailyDto.apparentTemperatureMin.getOrNull(idx) ?: 11.0,
-            apparentMaxC = dailyDto.apparentTemperatureMax.getOrNull(idx) ?: 22.0,
+            tempMinC = minC,
+            tempMaxC = maxC,
+            apparentMinC = dailyDto.apparentTemperatureMin.getOrNull(idx) ?: minC,
+            apparentMaxC = dailyDto.apparentTemperatureMax.getOrNull(idx) ?: maxC,
             precipProbMaxPercent = dailyDto.precipitationProbabilityMax.getOrNull(idx) ?: 0,
             precipSumMm = dailyDto.precipitationSum.getOrNull(idx) ?: 0.0,
             windMaxKmh = dailyDto.windSpeed10mMax.getOrNull(idx) ?: 0.0,
@@ -517,11 +522,11 @@ class WeatherRepository(
       latitude = resp.latitude,
       longitude = resp.longitude,
       timezone = resp.timezone ?: "UTC",
-      currentTempC = current?.temperature2m ?: 20.0,
-      apparentTempC = current?.apparentTemperature ?: (current?.temperature2m ?: 20.0),
-      humidityPercent = current?.relativeHumidity2m ?: 50,
+      currentTempC = currentTemp,
+      apparentTempC = current.apparentTemperature ?: currentTemp,
+      humidityPercent = current.relativeHumidity2m,
       dewPointC = currentDewPoint,
-      pressureHpa = current?.surfacePressure ?: 1013.0,
+      pressureHpa = current.surfacePressure,
       cloudCoverPercent = current?.cloudCover ?: 0,
       windSpeedKmh = current?.windSpeed10m ?: 0.0,
       windDirectionDeg = current?.windDirection10m ?: 0,

@@ -350,6 +350,10 @@ private fun GridcastRoot(viewModel: WeatherViewModel) {
           gridController.triggerPlayfulFidget()
           viewModel.toggleExpandMetric(tag)
         },
+        onExpandMetric = { tag ->
+          gridController.triggerPlayfulFidget()
+          viewModel.expandMetric(tag)
+        },
         onUpdateAtmosphericCardOrder = { newOrder ->
           viewModel.updateAtmosphericCardOrder(newOrder)
         },

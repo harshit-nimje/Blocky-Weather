@@ -64,19 +64,19 @@ object WeatherQuipEngine {
     val selectedHour = selectedHourIndex?.let { forecast.hourly.getOrNull(it) }
     val condition = selectedHour?.condition ?: forecast.condition
     val tempC = selectedHour?.tempC ?: forecast.currentTempC
-    val humidity = forecast.humidityPercent
+    val humidity = forecast.humidityPercent ?: 50
     val uvIndex = selectedHour?.uvIndex ?: forecast.uvIndex
     val windKmh = selectedHour?.windSpeedKmh ?: forecast.windSpeedKmh
     val precipMm = selectedHour?.precipMm ?: forecast.precipitationMm
     val isDay = selectedHour?.isDay ?: forecast.isDay
     val cloudCover = forecast.cloudCoverPercent
-    val visibilityM = forecast.visibilityMeters
+    val visibilityM = forecast.visibilityMeters ?: 10000.0
     val usAqi = forecast.usAqi
     val pm25 = forecast.pm25
 
     val dewPointC =
       if (selectedHour != null) estimateDewPointC(tempC, humidity)
-      else forecast.dewPointC
+      else forecast.dewPointC ?: estimateDewPointC(tempC, humidity)
 
     val effectiveApparentC =
       if (selectedHour != null) {

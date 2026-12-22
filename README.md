@@ -33,20 +33,19 @@
 **Blocky Weather** is engineered following modern Android architecture patterns (MVVM + Clean Architecture) with strict separation of concerns:
 
 ```
-├── app
-│   ├── src/main/java/com/example
-│   │   ├── data
-│   │   │   ├── api          # Retrofit Open-Meteo & Geocoding API service clients
-│   │   │   ├── local        # Room Database entities, DAOs & DataStore preferences
-│   │   │   └── repository   # Unified Weather & Location repository pattern
-│   │   ├── gl               # OpenGL ES 2.0 Renderer & Touch Physics Controller
-│   │   ├── notification     # System Notification Manager & Alert Channels
-│   │   ├── ui
-│   │   │   ├── components   # Custom M3 Composable Visuals & Matrix Drawers
-│   │   │   ├── screens      # Home Screen, Search Screen & Settings Screen
-│   │   │   ├── theme        # Material 3 Color Schemes, Silkscreen Typography
-│   │   │   └── viewmodel    # Weather & Settings ViewModels with StateFlow
-│   │   └── util             # Weather Quip Engine & Location Matrix Helpers
+app/src/main/java/com/example
+├── data
+│   ├── local        # Room database, DAO and DataStore preferences
+│   ├── remote       # Retrofit clients for Open-Meteo and geocoding
+│   └── repository   # Weather and location repository
+├── domain/model     # Weather models, severe alerts, quip engine
+├── gl               # OpenGL ES 2.0 backdrop and touch controller
+├── ui
+│   ├── components   # Blocky Compose components and visuals
+│   ├── screens      # Dashboard, settings and station sheet
+│   ├── theme        # Colours and typography
+│   └── WeatherViewModel.kt
+└── util             # Localisation and notifications
 ```
 
 ### 🛠️ Tech Stack & Dependencies
@@ -56,7 +55,7 @@
 - **Graphics & Rendering**: OpenGL ES 2.0 (`GLSurfaceView` + custom vertex/fragment shaders)
 - **Local Database**: Room DB (Offline caching & search history)
 - **Preferences**: DataStore (Unit preferences, auto-refresh interval, theme settings)
-- **Networking**: Retrofit 2 + Ktor / Moshi Converter
+- **Networking**: Retrofit 2 + OkHttp with Moshi
 - **Asynchronous Flow**: Kotlin Coroutines + `StateFlow` / `SharedFlow`
 - **Typography**: Silkscreen pixel typography
 
@@ -67,15 +66,15 @@
 ### Prerequisites
 - **Android Studio**: Ladybug / 2024.2+ or IntelliJ IDEA with Android plugin
 - **JDK**: JDK 17
-- **Android SDK**: `compileSdk = 35`, `minSdk = 26`
+- **Android SDK**: `compileSdk = 36`, `minSdk = 24`
 
 ### Build Command (CLI)
 ```bash
 # Debug APK Build
-gradle assembleDebug
+./gradlew assembleDebug
 
 # Run Unit Tests
-gradle testDebugUnitTest
+./gradlew testDebugUnitTest
 ```
 
 ---

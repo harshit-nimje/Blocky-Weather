@@ -19,3 +19,13 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Moshi reads these by name (network responses and the cached forecast JSON).
+-keep class com.example.data.remote.** { *; }
+-keep class com.example.domain.model.** { *; }
+
+# Retrofit suspend functions need their generic signatures under R8 full mode.
+-keepattributes Signature
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation

@@ -103,7 +103,7 @@ object BlockyNotificationManager {
     val title = "${forecast.cityName.uppercase()} · $currentTempStr ${forecast.condition.displayTitle}"
     val shortContent = "High: $highStr · Low: $lowStr · Feels $feelsStr"
     val expandedContent =
-      "Feels $feelsStr · AQI ${forecast.usAqi ?: "--"} · Wind ${forecast.windSpeedKmh.roundToInt()} km/h · Hum ${forecast.humidityPercent}% · Barometer ${forecast.pressureHpa.roundToInt()} hPa"
+      "Feels $feelsStr · AQI ${forecast.usAqi ?: "--"} · Wind ${forecast.windSpeedKmh.roundToInt()} km/h · Hum ${forecast.humidityPercent ?: "--"}% · Barometer ${forecast.pressureHpa?.roundToInt() ?: "--"} hPa"
 
     val notification =
       NotificationCompat.Builder(context, CHANNEL_PINNED_ID)
