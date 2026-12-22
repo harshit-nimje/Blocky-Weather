@@ -19,6 +19,7 @@ class PixelGridController {
     private const val MAX_QUEUED_BURSTS = 24
     private const val MIN_DRAG_DISTANCE_PX = 52f
     private const val MIN_DRAG_INTERVAL_NANOS = 65_000_000L
+    private const val INTERACTION_WINDOW_NANOS = 1_800_000_000L
   }
 
   private val conditionRef = AtomicReference(WeatherConditionType.PARTLY_CLOUDY)
@@ -66,6 +67,15 @@ class PixelGridController {
   private var lastSpawnY: Float = -1000f
   private var lastSpawnNanos: Long = 0L
 
+  @Volatile private var interactingUntilNanos = 0L
+
+  /** True shortly after a touch, fidget or sync effect, while the backdrop needs full frame rate. */
+  fun isInteracting(): Boolean = System.nanoTime() < interactingUntilNanos
+
+  private fun markInteraction() {
+    interactingUntilNanos = System.nanoTime() + INTERACTION_WINDOW_NANOS
+  }
+
   private val tickCounter = AtomicInteger(0)
   private val touchImpulseCounter = AtomicInteger(0)
   private val fidgetCounter = AtomicInteger(0)
@@ -92,9 +102,7 @@ class PixelGridController {
     themeAccentR = r.coerceIn(0f, 1f)
     themeAccentG = g.coerceIn(0f, 1f)
     themeAccentB = b.coerceIn(0f, 1f)
-    if (ecoModeRef.get()) {
-      onRenderRequested?.invoke()
-    }
+    onRenderRequested?.invoke()
   }
 
   fun updateWeatherState(
@@ -158,6 +166,7 @@ class PixelGridController {
       pendingBursts.offerLast(TouchGridBurst(x = x, y = y, blockCount = blockCount, isPress = isPress))
     }
     touchImpulseCounter.incrementAndGet()
+    markInteraction()
     if (ecoModeRef.get()) {
       onRenderRequested?.invoke()
     }
@@ -210,6 +219,7 @@ class PixelGridController {
 
   fun triggerPlayfulFidget() {
     fidgetCounter.incrementAndGet()
+    markInteraction()
     if (ecoModeRef.get()) {
       onRenderRequested?.invoke()
     }
@@ -220,6 +230,7 @@ class PixelGridController {
 
   fun triggerSyncSuccessCascade() {
     syncCascadeCounter.incrementAndGet()
+    markInteraction()
     if (ecoModeRef.get()) {
       onRenderRequested?.invoke()
     }
@@ -227,6 +238,7 @@ class PixelGridController {
 
   fun triggerPostSyncWave() {
     postSyncWaveCounter.incrementAndGet()
+    markInteraction()
     if (ecoModeRef.get()) {
       onRenderRequested?.invoke()
     }

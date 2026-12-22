@@ -10,6 +10,7 @@ import com.example.data.repository.WeatherRepository
 import com.example.domain.model.GeoSearchResult
 import com.example.domain.model.SavedStation
 import com.example.domain.model.WeatherForecast
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -84,8 +87,8 @@ class WeatherViewModel(
 
   private val transientState = MutableStateFlow(TransientUiState())
   private var searchJob: Job? = null
+  private var syncJob: Job? = null
   private var autoRefreshJob: Job? = null
-  private var lastNotifiedSevereAlertId: String? = null
 
   private val settingsFlow: StateFlow<UserSettings> =
     preferencesRepository.settingsFlow.stateIn(
@@ -99,6 +102,9 @@ class WeatherViewModel(
       .map { it.activeStationId }
       .distinctUntilChanged()
       .flatMapLatest { stationId -> repository.observeCachedForecast(stationId) }
+      // Parse the cached JSON once, off the main thread, and share it between collectors.
+      .flowOn(Dispatchers.Default)
+      .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
 
   val uiState: StateFlow<WeatherUiState> =
     combine(
@@ -142,6 +148,7 @@ class WeatherViewModel(
           activeSevereAlert = activeAlert,
         )
       }
+      .flowOn(Dispatchers.Default)
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -194,8 +201,9 @@ class WeatherViewModel(
 
           if (forecast != null && settings.severeAlertOverlayEnabled) {
             val topAlert = SevereWeatherAlertEngine.evaluateAlerts(forecast).firstOrNull()
-            if (topAlert != null && topAlert.id != lastNotifiedSevereAlertId && BlockyNotificationManager.hasNotificationPermission(ctx)) {
-              lastNotifiedSevereAlertId = topAlert.id
+            if (topAlert != null && BlockyNotificationManager.hasNotificationPermission(ctx) &&
+              BlockyNotificationManager.markAlertNotified(ctx, topAlert.id)
+            ) {
               BlockyNotificationManager.postSevereAlertNotification(
                 context = ctx,
                 alertTitle = topAlert.title,
@@ -241,7 +249,9 @@ class WeatherViewModel(
   }
 
   private fun syncWeather(stationId: String, minVisualDurationMs: Long = 0L) {
-    viewModelScope.launch {
+    // A newer request (e.g. another station) supersedes one still in flight.
+    syncJob?.cancel()
+    syncJob = viewModelScope.launch {
       val startedAtMs = System.currentTimeMillis()
       transientState.update {
         it.copy(isSyncing = true, errorMessage = null, statusBanner = null)

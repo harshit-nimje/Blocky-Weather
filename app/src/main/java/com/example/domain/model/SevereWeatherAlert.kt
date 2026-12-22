@@ -31,7 +31,7 @@ object SevereWeatherAlertEngine {
           category = "ELECTRICAL STORM",
           description = "Convective electrical storm active. Avoid open fields, tall structures, and metallic objects.",
           severity = AlertSeverity.CRITICAL,
-          metricTag = "metric_precip",
+          metricTag = "metric_precipitation",
         )
       )
     }
@@ -45,7 +45,7 @@ object SevereWeatherAlertEngine {
           category = "PRECIPITATION",
           description = "Heavy downpour active with high accumulation. Localized surface flooding and reduced road visibility expected.",
           severity = AlertSeverity.WARNING,
-          metricTag = "metric_precip",
+          metricTag = "metric_precipitation",
         )
       )
     }

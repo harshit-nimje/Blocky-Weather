@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
 import androidx.compose.foundation.background
@@ -126,6 +127,8 @@ fun StationSelectorSheet(
     modifier =
       Modifier.fillMaxSize()
         .background(tokens.background.copy(alpha = 0.94f))
+        // Swallow taps so they never reach the dashboard underneath.
+        .pointerInput(Unit) {}
         .statusBarsPadding()
         .navigationBarsPadding()
         .padding(horizontal = 16.dp, vertical = 12.dp),

@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -165,14 +166,15 @@ fun WeatherDashboardScreen(
 
   val isPullRefreshing = uiState.isSyncing && forecast != null
   val pullToRefreshState = rememberPullToRefreshState()
-  val pullFraction = pullToRefreshState.distanceFraction
   val maxContentPullShiftPx = remember(density) { with(density) { 54.dp.toPx() } }
-  val contentShiftPx =
+  // Pull distance changes every frame, so it is only read in the draw phase.
+  val contentShiftPx = {
     if (isPullRefreshing) {
       maxContentPullShiftPx * 0.85f
     } else {
-      pullFraction.coerceIn(0f, 1.35f) * maxContentPullShiftPx
+      pullToRefreshState.distanceFraction.coerceIn(0f, 1.35f) * maxContentPullShiftPx
     }
+  }
 
   BoxWithConstraints(
     modifier =
@@ -272,7 +274,7 @@ fun WeatherDashboardScreen(
           modifier = Modifier.fillMaxSize(),
           indicator = {
             BlockyPullRefreshBanner(
-              pullFraction = pullFraction,
+              pullFraction = { pullToRefreshState.distanceFraction },
               isSyncing = isPullRefreshing,
               ecoMode = ecoMode,
               lang = resolvedLang,
@@ -290,7 +292,7 @@ fun WeatherDashboardScreen(
               modifier =
                 Modifier.widthIn(max = 1120.dp)
                   .fillMaxSize()
-                  .graphicsLayer { translationY = contentShiftPx },
+                  .graphicsLayer { translationY = contentShiftPx() },
               horizontalArrangement = Arrangement.spacedBy(28.dp),
             ) {
               Column(
@@ -366,7 +368,7 @@ fun WeatherDashboardScreen(
             Box(
               modifier =
                 Modifier.fillMaxSize()
-                  .graphicsLayer { translationY = contentShiftPx },
+                  .graphicsLayer { translationY = contentShiftPx() },
               contentAlignment = Alignment.TopCenter,
             ) {
               Column(
@@ -591,14 +593,14 @@ private fun CleanRoomTopBar(
  */
 @Composable
 private fun BlockyPullRefreshBanner(
-  pullFraction: Float,
+  pullFraction: () -> Float,
   isSyncing: Boolean,
   ecoMode: Boolean,
   lang: AppLanguage,
   modifier: Modifier = Modifier,
 ) {
   val tokens = LocalGridcastTokens.current
-  val effectiveFraction = if (isSyncing) 1f else pullFraction
+  val effectiveFraction = if (isSyncing) 1f else pullFraction()
   if (!isSyncing && effectiveFraction <= 0.02f) return
 
   val infiniteTransition = rememberInfiniteTransition(label = "sync_marquee")
@@ -907,70 +909,68 @@ private fun HourlyBlockTimelineSection(
         val isSelected = selectedHourIndex == idx
         val swatch = tokens.blockSwatches[idx % tokens.blockSwatches.size]
 
-        BlockyEnterReveal(index = idx.coerceAtMost(6)) {
-          PixelBlockContainer(
-            modifier = Modifier.width(74.dp).testTag("hour_card_$idx"),
-            isHighlighted = isSelected,
-            fillOverride = if (isSelected) tokens.heroBlockFill else tokens.surfaceTranslucent,
-            contentPadding = PaddingValues(0.dp),
-            onClick = { onSelectHour(idx) },
+        PixelBlockContainer(
+          modifier = Modifier.width(74.dp).testTag("hour_card_$idx"),
+          isHighlighted = isSelected,
+          fillOverride = if (isSelected) tokens.heroBlockFill else tokens.surfaceTranslucent,
+          contentPadding = PaddingValues(0.dp),
+          onClick = { onSelectHour(idx) },
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
           ) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .background(
+                  when {
+                    point.uvIndex >= 10.0 -> Color(0xFFA855F7) // Extreme
+                    point.uvIndex >= 8.0 -> Color(0xFFEF4444) // Very High
+                    point.uvIndex >= 6.0 -> Color(0xFFF97316) // High
+                    point.uvIndex >= 3.0 -> Color(0xFFEAB308) // Moderate
+                    else -> Color(0xFF22C55E) // Low
+                  }
+                )
+            )
+
             Column(
-              modifier = Modifier.fillMaxWidth(),
+              modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .height(4.dp)
-                  .background(
-                    when {
-                      point.uvIndex >= 10.0 -> Color(0xFFA855F7) // Extreme
-                      point.uvIndex >= 8.0 -> Color(0xFFEF4444) // Very High
-                      point.uvIndex >= 6.0 -> Color(0xFFF97316) // High
-                      point.uvIndex >= 3.0 -> Color(0xFFEAB308) // Moderate
-                      else -> Color(0xFF22C55E) // Low
-                    }
-                  )
+              Text(
+                text = point.hourLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isSelected) tokens.heroBlockInk else tokens.inkMuted,
+                maxLines = 1
               )
 
-              Column(
-                modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+              BlockyWeatherIcon(
+                condition = point.condition,
+                size = 24.dp,
+                animated = false,
+              )
+
+              Text(
+                text = "${point.tempC.toDisplayTemp(useFahrenheit)}°",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isSelected) tokens.heroBlockInk else tokens.inkPrimary,
+              )
+
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
               ) {
+                Box(modifier = Modifier.size(5.dp).background(
+                  if (isSelected) tokens.heroBlockInk.copy(alpha = 0.6f) else tokens.inkMuted.copy(alpha = 0.5f)
+                ))
                 Text(
-                  text = point.hourLabel,
+                  text = "${point.precipProbPercent}%",
                   style = MaterialTheme.typography.labelSmall,
-                  color = if (isSelected) tokens.heroBlockInk else tokens.inkMuted,
-                  maxLines = 1
+                  color = if (isSelected) tokens.heroBlockInk.copy(alpha = 0.78f) else tokens.inkMuted,
                 )
-
-                BlockyWeatherIcon(
-                  condition = point.condition,
-                  size = 24.dp,
-                  animated = false,
-                )
-
-                Text(
-                  text = "${point.tempC.toDisplayTemp(useFahrenheit)}°",
-                  style = MaterialTheme.typography.titleMedium,
-                  color = if (isSelected) tokens.heroBlockInk else tokens.inkPrimary,
-                )
-
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                  Box(modifier = Modifier.size(5.dp).background(
-                    if (isSelected) tokens.heroBlockInk.copy(alpha = 0.6f) else tokens.inkMuted.copy(alpha = 0.5f)
-                  ))
-                  Text(
-                    text = "${point.precipProbPercent}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isSelected) tokens.heroBlockInk.copy(alpha = 0.78f) else tokens.inkMuted,
-                  )
-                }
               }
             }
           }
@@ -1088,7 +1088,7 @@ private fun AtmosphericMatrixSection(
   val todayDaily = forecast.daily.firstOrNull()
   val sunriseShort = todayDaily?.sunriseIso?.substringAfter('T', "06:30")?.take(5) ?: "06:30"
   val sunsetShort = todayDaily?.sunsetIso?.substringAfter('T', "18:00")?.take(5) ?: "18:00"
-  val solarProgress = computeSolarProgress(todayDaily?.sunriseIso, todayDaily?.sunsetIso)
+  val solarProgress = computeSolarProgress(todayDaily?.sunriseIso, todayDaily?.sunsetIso, forecast.timezone)
 
   val lunarPhaseData = remember {
     val synodicPeriodMs = 29.53058867 * 86400000.0
@@ -1151,21 +1151,18 @@ private fun AtmosphericMatrixSection(
         tag = "metric_aqi",
         icon = BlockyMetricIcon.AQI,
         title = LocalizedStrings.metricAqi(lang),
-        primaryValue = "AQI ${forecast.usAqi ?: 25}",
+        primaryValue = "AQI ${forecast.usAqi ?: "--"}",
         secondaryDetail =
-          "${aqiStatusLabel(forecast.usAqi ?: 25)} · PM2.5 ${forecast.pm25?.let { String.format(Locale.US, "%.1f", it) } ?: "8.0"}",
-        ratio = ((forecast.usAqi ?: 25) / 200.0).toFloat().coerceIn(0.08f, 1f),
+          "${forecast.usAqi?.let { aqiStatusLabel(it) } ?: "No data"} · PM2.5 ${forecast.pm25?.let { String.format(Locale.US, "%.1f", it) } ?: "--"}",
+        ratio = ((forecast.usAqi ?: 0) / 200.0).toFloat().coerceIn(0.08f, 1f),
         expandedVisual = {
-          BlockyAqiMeterVisual(
-            usAqi = forecast.usAqi ?: 25,
-            pm25 = forecast.pm25,
-          )
+          forecast.usAqi?.let { BlockyAqiMeterVisual(usAqi = it, pm25 = forecast.pm25) }
         },
         expandedFacts =
           listOf(
-            "US AQI" to "${forecast.usAqi ?: 25}",
-            "PM2.5" to (forecast.pm25?.let { String.format(Locale.US, "%.1f µg/m³", it) } ?: "8.0 µg/m³"),
-            "AIR STATUS" to aqiStatusLabel(forecast.usAqi ?: 25),
+            "US AQI" to "${forecast.usAqi ?: "--"}",
+            "PM2.5" to (forecast.pm25?.let { String.format(Locale.US, "%.1f µg/m³", it) } ?: "--"),
+            "AIR STATUS" to (forecast.usAqi?.let { aqiStatusLabel(it) } ?: "No data"),
           ),
       ),
       MetricCardData(
@@ -1391,7 +1388,7 @@ private fun AtmosphericMatrixSection(
       }
 
       val rawGridHeightPx = (cursorY - spacingPx).coerceAtLeast(defaultCardHeightPx.toFloat())
-      val animatedGridHeightPx by
+      val animatedGridHeight =
         animateFloatAsState(
           targetValue = rawGridHeightPx,
           animationSpec =
@@ -1417,7 +1414,12 @@ private fun AtmosphericMatrixSection(
       Box(
         modifier =
           Modifier.fillMaxWidth()
-            .height(with(density) { animatedGridHeightPx.toDp() })
+            .layout { measurable, constraints ->
+              val height = animatedGridHeight.value.roundToInt().coerceAtLeast(0)
+              val placeable =
+                measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+              layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            }
             .onGloballyPositioned { coords ->
               if (coords.isAttached) gridCoords = coords
             }
@@ -1839,7 +1841,6 @@ private fun WeeklyArchitecturalReportSection(
         val swatch = tokens.blockSwatches[idx % tokens.blockSwatches.size]
         val daySunrise = day.sunriseIso.substringAfter('T', "06:30").take(5)
         val daySunset = day.sunsetIso.substringAfter('T', "18:00").take(5)
-        val daySolarProgress = computeSolarProgress(day.sunriseIso, day.sunsetIso)
 
         BlockyEnterReveal(index = idx + 3) {
           PixelBlockContainer(
@@ -2127,9 +2128,10 @@ private fun formatTimeShort(millis: Long): String {
   return fmt.format(Date(millis))
 }
 
-private fun computeSolarProgress(sunriseIso: String?, sunsetIso: String?): Float {
+private fun computeSolarProgress(sunriseIso: String?, sunsetIso: String?, timezone: String): Float {
   if (sunriseIso.isNullOrBlank() || sunsetIso.isNullOrBlank()) return 0.5f
   val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US)
+  fmt.timeZone = java.util.TimeZone.getTimeZone(timezone)
   val rise = runCatching { fmt.parse(sunriseIso.take(16))?.time }.getOrNull() ?: return 0.5f
   val set = runCatching { fmt.parse(sunsetIso.take(16))?.time }.getOrNull() ?: return 0.5f
   val now = System.currentTimeMillis()

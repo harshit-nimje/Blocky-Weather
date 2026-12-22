@@ -17,6 +17,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -44,6 +51,7 @@ import com.example.domain.model.WeatherConditionType
 import com.example.gl.PixelGridController
 import com.example.gl.PixelGridSurfaceView
 import com.example.ui.WeatherViewModel
+import com.example.ui.components.LocalReduceMotion
 import com.example.ui.screens.DisplayRefreshCapabilities
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StationSelectorSheet
@@ -94,11 +102,7 @@ private fun GridcastRoot(viewModel: WeatherViewModel) {
       isDarkMode
     }
 
-  val systemPowerSave =
-    remember(context) {
-      val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-      pm?.isPowerSaveMode == true
-    }
+  var systemPowerSave by remember(context) { mutableStateOf(isPowerSaveOn(context)) }
   val effectiveEcoMode =
     (refreshRateMode == RefreshRateMode.BATTERY_SAVER) || systemPowerSave
 
@@ -180,6 +184,7 @@ private fun GridcastRoot(viewModel: WeatherViewModel) {
     val resumeObserver = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
         hasNotificationPermission = BlockyNotificationManager.hasNotificationPermission(context)
+        systemPowerSave = isPowerSaveOn(context)
         viewModel.refreshNotificationState()
       }
     }
@@ -195,76 +200,49 @@ private fun GridcastRoot(viewModel: WeatherViewModel) {
     }
   }
 
-  DisposableEffect(context, lifecycleOwner, gridController, effectiveEcoMode) {
+  // Gravity alone gives the tilt angle; the backdrop does not need gyroscope-rate updates.
+  val tiltEnabled = !effectiveEcoMode && !uiState.settings.reduceAnimations
+  DisposableEffect(context, lifecycleOwner, gridController, tiltEnabled) {
     val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-    val gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
-    val orientationGravitySensor =
+    val tiltSensor =
       sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
         ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
-    var fusedTiltSlope = 0f
-    var lastGyroNanos = 0L
-
+    var tiltSlope = 0f
     val listener =
       object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
-          when (event.sensor.type) {
-            Sensor.TYPE_GYROSCOPE -> {
-              if (lastGyroNanos != 0L) {
-                val dt = ((event.timestamp - lastGyroNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                fusedTiltSlope =
-                  (fusedTiltSlope - event.values[2] * dt * 0.9f).coerceIn(-1.15f, 1.15f)
-                gridController.setMotionTilt(fusedTiltSlope)
-              }
-              lastGyroNanos = event.timestamp
-            }
-            Sensor.TYPE_GRAVITY,
-            Sensor.TYPE_ACCELEROMETER -> {
-              val gx = event.values[0]
-              val gy = event.values[1].coerceAtLeast(1.8f)
-              val gravitySlope = (-gx / gy).coerceIn(-1.15f, 1.15f)
-              fusedTiltSlope =
-                (fusedTiltSlope + (gravitySlope - fusedTiltSlope) * 0.20f).coerceIn(-1.15f, 1.15f)
-              gridController.setMotionTilt(fusedTiltSlope)
-            }
-          }
+          val gx = event.values[0]
+          val gy = event.values[1].coerceAtLeast(1.8f)
+          val gravitySlope = (-gx / gy).coerceIn(-1.15f, 1.15f)
+          tiltSlope += (gravitySlope - tiltSlope) * 0.35f
+          gridController.setMotionTilt(tiltSlope)
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
       }
 
     fun registerSensors() {
-      if (effectiveEcoMode || sensorManager == null) return
-      lastGyroNanos = 0L
-      gyroSensor?.let {
-        sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME)
+      if (!tiltEnabled) return
+      tiltSensor?.let {
+        sensorManager?.registerListener(listener, it, SensorManager.SENSOR_DELAY_UI)
       }
-      orientationGravitySensor?.let {
-        sensorManager.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME)
-      }
-    }
-
-    fun unregisterSensors() {
-      sensorManager?.unregisterListener(listener)
-      lastGyroNanos = 0L
     }
 
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
         Lifecycle.Event.ON_RESUME -> registerSensors()
-        Lifecycle.Event.ON_PAUSE -> unregisterSensors()
+        Lifecycle.Event.ON_PAUSE -> sensorManager?.unregisterListener(listener)
         else -> Unit
       }
     }
 
+    // addObserver replays ON_RESUME if already resumed, so no explicit first registration.
     lifecycleOwner.lifecycle.addObserver(observer)
-    if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-      registerSensors()
-    }
 
     onDispose {
       lifecycleOwner.lifecycle.removeObserver(observer)
-      unregisterSensors()
+      sensorManager?.unregisterListener(listener)
     }
   }
 
@@ -301,6 +279,7 @@ private fun GridcastRoot(viewModel: WeatherViewModel) {
     }
   }
 
+  CompositionLocalProvider(LocalReduceMotion provides uiState.settings.reduceAnimations) {
   GridcastTheme(
     darkTheme = effectiveDarkMode,
     weatherCondition = liveCondition,
@@ -347,6 +326,8 @@ private fun GridcastRoot(viewModel: WeatherViewModel) {
         controller = gridController,
         ecoMode = effectiveEcoMode,
         targetFrameRateHz = targetGlFrameRateHz,
+        obscured = uiState.isSettingsOpen || uiState.isStationSheetOpen,
+        reduceAnimations = uiState.settings.reduceAnimations,
         modifier = Modifier.fillMaxSize(),
       )
 
@@ -381,7 +362,11 @@ private fun GridcastRoot(viewModel: WeatherViewModel) {
       )
 
       // Dedicated Blocky Settings Screen
-      if (uiState.isSettingsOpen) {
+      AnimatedVisibility(
+        visible = uiState.isSettingsOpen,
+        enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 12 },
+        exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 12 },
+      ) {
         SettingsScreen(
           settings = uiState.settings,
           displayCaps = displayModeResolution.capabilities,
@@ -414,7 +399,11 @@ private fun GridcastRoot(viewModel: WeatherViewModel) {
       }
 
       // Station Selector, City Search, Coarse GPS & Offline Cache Manager
-      if (uiState.isStationSheetOpen) {
+      AnimatedVisibility(
+        visible = uiState.isStationSheetOpen,
+        enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 12 },
+        exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 12 },
+      ) {
         StationSelectorSheet(
           activeStationId = uiState.settings.activeStationId,
           savedStations = uiState.savedStations,
@@ -443,7 +432,11 @@ private fun GridcastRoot(viewModel: WeatherViewModel) {
       }
     }
   }
+  }
 }
+
+private fun isPowerSaveOn(context: Context): Boolean =
+  (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
 
 private data class ResolvedDisplayModes(
   val capabilities: DisplayRefreshCapabilities,

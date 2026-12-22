@@ -38,6 +38,39 @@ class PixelGridRenderer(
     private const val INDICES_PER_QUAD = 6
     private const val POST_SYNC_WAVE_DURATION_SEC = 1.65f
     private const val POST_SYNC_WAVE_BAND_ROWS = 6.5f
+
+    // Allocated once; building these inside the draw loop caused GC churn.
+    private val SPOKE_ANGLES_RAD =
+      floatArrayOf(
+        3.14159f, // West
+        3.53429f, // WSW
+        3.92699f, // SW (primary hero sunbeam)
+        4.31969f, // SSW
+        4.71239f, // South
+        2.74889f, // WNW
+        2.35619f, // NW
+        1.57080f, // North
+        5.49779f, // SE
+      )
+    private val FULL_SUN_SPOKE_STEPS = intArrayOf(8, 9, 11, 9, 8, 6, 5, 4, 4)
+    private val PARTIAL_SUN_SPOKE_STEPS = intArrayOf(6, 7, 8, 7, 6, 5, 4, 3, 3)
+    private val HOP_VECTORS =
+      arrayOf(
+        floatArrayOf(0f, 0f, 0f, 1f),
+        floatArrayOf(1f, 0f, 1f, 0f),
+        floatArrayOf(-1f, 0f, -1f, 0f),
+        floatArrayOf(0f, 1f, 0f, 1f),
+        floatArrayOf(0f, -1f, 0f, -1f),
+        floatArrayOf(1f, 1f, 1f, 0f),
+      )
+    private val FIDGET_OFFSETS =
+      arrayOf(
+        floatArrayOf(-4f, 1f, -1f, 0f),
+        floatArrayOf(4f, 0f, 1f, 0f),
+        floatArrayOf(-3f, -2f, 0f, -1f),
+        floatArrayOf(3f, 2f, 0f, 1f),
+        floatArrayOf(0f, 2f, 1f, 0f),
+      )
   }
 
   private var widthPx: Float = 1080f
@@ -184,7 +217,7 @@ class PixelGridRenderer(
     val nowNanos = System.nanoTime()
     val rawDt =
       if (lastFrameNanos == 0L) 0.016f
-      else ((nowNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+      else ((nowNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.2f)
     lastFrameNanos = nowNanos
     smoothedDt = if (elapsedSec == 0f) rawDt else smoothedDt * 0.72f + rawDt * 0.28f
     elapsedSec += smoothedDt
@@ -299,10 +332,12 @@ class PixelGridRenderer(
       vertexArray[ptr++] = x1; vertexArray[ptr++] = y0
       vertexArray[ptr++] = r; vertexArray[ptr++] = g; vertexArray[ptr++] = b; vertexArray[ptr++] = alpha
 
-      vertexArray[ptr++] = x0; vertexArray[ptr++] = y1
+      val lean = shearX * halfH // GL y points up, so y1 is the top edge
+
+      vertexArray[ptr++] = x0 + lean; vertexArray[ptr++] = y1
       vertexArray[ptr++] = r; vertexArray[ptr++] = g; vertexArray[ptr++] = b; vertexArray[ptr++] = alpha
 
-      vertexArray[ptr++] = x1; vertexArray[ptr++] = y1
+      vertexArray[ptr++] = x1 + lean; vertexArray[ptr++] = y1
       vertexArray[ptr++] = r; vertexArray[ptr++] = g; vertexArray[ptr++] = b; vertexArray[ptr++] = alpha
 
       blockCount++
@@ -434,25 +469,11 @@ class PixelGridRenderer(
       }
 
       // 2. Radiating Pixel Sunbeams Shimmering Outward Across the Graph Paper
-      val spokeAnglesRad =
-        floatArrayOf(
-          3.14159f, // West (left across upper hero)
-          3.53429f, // WSW
-          3.92699f, // SW diagonal (primary hero sunbeam)
-          4.31969f, // SSW
-          4.71239f, // South (straight down right column)
-          2.74889f, // WNW
-          2.35619f, // NW diagonal
-          1.57080f, // North (up toward top corner)
-          5.49779f, // SE (toward right edge)
-        )
-      val spokeMaxSteps =
-        if (isFullSun) intArrayOf(8, 9, 11, 9, 8, 6, 5, 4, 4)
-        else intArrayOf(6, 7, 8, 7, 6, 5, 4, 3, 3)
+      val spokeMaxSteps = if (isFullSun) FULL_SUN_SPOKE_STEPS else PARTIAL_SUN_SPOKE_STEPS
 
       val angleTiltOffset = smoothedTiltSlope * 0.12f
-      for (sIdx in spokeAnglesRad.indices) {
-        val angle = spokeAnglesRad[sIdx] + angleTiltOffset
+      for (sIdx in SPOKE_ANGLES_RAD.indices) {
+        val angle = SPOKE_ANGLES_RAD[sIdx] + angleTiltOffset
         val cosA = cos(angle)
         val sinA = sin(angle)
         val maxStep = spokeMaxSteps[sIdx]
@@ -983,15 +1004,6 @@ class PixelGridRenderer(
     pendingBurstScratch.clear()
     controller.drainTouchBursts(pendingBurstScratch)
     if (pendingBurstScratch.isNotEmpty() && widthPx > 1f && heightPx > 1f) {
-      val hopVectors =
-        arrayOf(
-          floatArrayOf(0f, 0f, 0f, 1f),
-          floatArrayOf(1f, 0f, 1f, 0f),
-          floatArrayOf(-1f, 0f, -1f, 0f),
-          floatArrayOf(0f, 1f, 0f, 1f),
-          floatArrayOf(0f, -1f, 0f, -1f),
-          floatArrayOf(1f, 1f, 1f, 0f),
-        )
       // Cap bursts per frame to at most 3 so even if a binder stall queued multiple events,
       // allocation remains constant-time and rock-solid
       val startBurst = (pendingBurstScratch.size - 3).coerceAtLeast(0)
@@ -1006,7 +1018,7 @@ class PixelGridRenderer(
           val count = burst.blockCount.coerceIn(1, 6)
           for (k in 0 until count) {
             val slot = allocateFreeTouchSlot()
-            val v = hopVectors[(burstSeq + k) % hopVectors.size]
+            val v = HOP_VECTORS[(burstSeq + k) % HOP_VECTORS.size]
             tStartCol[slot] = (baseCol + v[0]).coerceIn(0f, (totalCols - 1).toFloat())
             tStartRow[slot] = (baseRow + v[1]).coerceIn(0f, (totalRows - 1).toFloat())
             tDirX[slot] = v[2]
@@ -1024,17 +1036,9 @@ class PixelGridRenderer(
       lastProcessedFidget = fidget
       val centerCol = floor(totalCols * 0.5f)
       val heroRow = floor(totalRows * 0.72f)
-      val offsets =
-        arrayOf(
-          floatArrayOf(-4f, 1f, -1f, 0f),
-          floatArrayOf(4f, 0f, 1f, 0f),
-          floatArrayOf(-3f, -2f, 0f, -1f),
-          floatArrayOf(3f, 2f, 0f, 1f),
-          floatArrayOf(0f, 2f, 1f, 0f),
-        )
-      for (k in offsets.indices) {
+      for (k in FIDGET_OFFSETS.indices) {
         val slot = allocateFreeTouchSlot()
-        val o = offsets[k]
+        val o = FIDGET_OFFSETS[k]
         tStartCol[slot] = (centerCol + o[0]).coerceIn(0f, (totalCols - 1).toFloat())
         tStartRow[slot] = (heroRow + o[1]).coerceIn(0f, (totalRows - 1).toFloat())
         tDirX[slot] = o[2]

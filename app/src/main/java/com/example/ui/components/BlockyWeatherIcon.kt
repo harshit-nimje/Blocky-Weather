@@ -43,8 +43,9 @@ fun BlockyWeatherIcon(
 ) {
   val tokens = LocalGridcastTokens.current
   var stepTick by remember { mutableIntStateOf(0) }
-  LaunchedEffect(animated) {
-    if (animated) {
+  val shouldAnimate = animated && !LocalReduceMotion.current
+  LaunchedEffect(shouldAnimate) {
+    if (shouldAnimate) {
       while (true) {
         delay(150L)
         stepTick = (stepTick + 1) % 8
@@ -53,8 +54,6 @@ fun BlockyWeatherIcon(
       stepTick = 0
     }
   }
-  val phase = stepTick / 8f
-
   Canvas(modifier = modifier.size(size)) {
     val grid = 12
     val pitch = this.size.width / grid

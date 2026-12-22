@@ -1730,7 +1730,8 @@ private fun MiniTelemetryCard(
       Text(
         text = label,
         style = MaterialTheme.typography.labelSmall.copy(
-          fontSize = 7.5.sp,
+          fontSize = 9.sp,
+          letterSpacing = 0.sp,
           fontFamily = SilkscreenFontFamily,
           fontWeight = FontWeight.Bold
         ),
@@ -1754,7 +1755,8 @@ private fun MiniTelemetryCard(
       Text(
         text = subValue,
         style = MaterialTheme.typography.labelSmall.copy(
-          fontSize = 7.sp,
+          fontSize = 8.5.sp,
+          letterSpacing = 0.sp,
           fontFamily = SilkscreenFontFamily
         ),
         color = tokens.accentPrimary,
