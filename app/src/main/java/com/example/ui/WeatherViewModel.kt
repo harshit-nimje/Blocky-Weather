@@ -408,6 +408,11 @@ class WeatherViewModel(
     }
   }
 
+  /** Opens a card without ever closing it, for "view card" actions. */
+  fun expandMetric(tag: String) {
+    transientState.update { it.copy(expandedMetricTags = it.expandedMetricTags + tag) }
+  }
+
   fun openSettings() {
     transientState.update { it.copy(isSettingsOpen = true, isStationSheetOpen = false) }
   }

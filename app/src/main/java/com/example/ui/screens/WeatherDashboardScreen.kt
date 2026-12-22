@@ -148,6 +148,7 @@ fun WeatherDashboardScreen(
   onClearSelectedHour: () -> Unit,
   onToggleExpandDay: (Int) -> Unit,
   onToggleExpandMetric: (String) -> Unit,
+  onExpandMetric: (String) -> Unit,
   onUpdateAtmosphericCardOrder: (List<String>) -> Unit = {},
   onHeroBlocksFidget: () -> Unit,
   onDismissSevereAlert: (String) -> Unit = {},
@@ -208,7 +209,7 @@ fun WeatherDashboardScreen(
       // Severe Weather Alert Matrix Notification Overlay Component
       BlockySevereAlertOverlay(
         alert = uiState.activeSevereAlert,
-        onInspectMetric = onToggleExpandMetric,
+        onInspectMetric = onExpandMetric,
         onDismissAlert = onDismissSevereAlert,
       )
 
@@ -876,7 +877,7 @@ private fun HeroArchitecturalSection(
       val humLabel = LocalizedStrings.labelHumidityShort(lang)
       
       Text(
-        text = "$feelsLabel $feelsTemp° · $windLabel ${forecast.windSpeedKmh.roundToInt()} KM/H ${forecast.windDirectionDeg.toCompassCardinal()} · $humLabel ${forecast.humidityPercent}%$aqiSegment",
+        text = "$feelsLabel $feelsTemp° · $windLabel ${forecast.windSpeedKmh.roundToInt()} KM/H ${forecast.windDirectionDeg.toCompassCardinal()} · $humLabel ${forecast.humidityPercent ?: "--"}%$aqiSegment",
         style = MaterialTheme.typography.labelSmall,
         color = tokens.inkMuted,
       )
@@ -1086,8 +1087,8 @@ private fun AtmosphericMatrixSection(
   val density = LocalDensity.current
   val next24PrecipPeak = forecast.hourly.maxOfOrNull { it.precipProbPercent } ?: 0
   val todayDaily = forecast.daily.firstOrNull()
-  val sunriseShort = todayDaily?.sunriseIso?.substringAfter('T', "06:30")?.take(5) ?: "06:30"
-  val sunsetShort = todayDaily?.sunsetIso?.substringAfter('T', "18:00")?.take(5) ?: "18:00"
+  val sunriseShort = clockTime(todayDaily?.sunriseIso)
+  val sunsetShort = clockTime(todayDaily?.sunsetIso)
   val solarProgress = computeSolarProgress(todayDaily?.sunriseIso, todayDaily?.sunsetIso, forecast.timezone)
 
   val lunarPhaseData = remember {
@@ -1123,6 +1124,13 @@ private fun AtmosphericMatrixSection(
   val localizedMoonPhase = LocalizedStrings.moonPhaseName(lunarPhaseData.phase, lang)
   val localizedNextMoonPhase = LocalizedStrings.moonPhaseName(lunarPhaseData.next, lang)
 
+  val dewStr = forecast.dewPointC?.let { "${it.toDisplayTemp(useFahrenheit)}°" } ?: "--"
+  val humidityStr = forecast.humidityPercent?.let { "$it%" } ?: "--"
+  val comfortStr = forecast.humidityPercent?.let { humidityComfortLabel(it) } ?: "No data"
+  val pressure = forecast.pressureHpa
+  val visibility = forecast.visibilityMeters
+  val visibilityStr = visibility?.let { String.format(Locale.US, "%.1f km", it / 1000.0) } ?: "--"
+
   val rawCards =
     listOf(
       MetricCardData(
@@ -1130,21 +1138,23 @@ private fun AtmosphericMatrixSection(
         icon = BlockyMetricIcon.REAL_FEEL,
         title = LocalizedStrings.metricRealFeel(lang),
         primaryValue = "${forecast.apparentTempC.toDisplayTemp(useFahrenheit)}°",
-        secondaryDetail = "Actual ${forecast.currentTempC.toDisplayTemp(useFahrenheit)}° · Dew ${forecast.dewPointC.toDisplayTemp(useFahrenheit)}°",
+        secondaryDetail = "Actual ${forecast.currentTempC.toDisplayTemp(useFahrenheit)}° · Dew $dewStr",
         ratio = ((forecast.apparentTempC + 10.0) / 50.0).toFloat().coerceIn(0.1f, 1f),
         expandedVisual = {
-          BlockyRealFeelVisual(
-            actualTempC = forecast.currentTempC,
-            apparentTempC = forecast.apparentTempC,
-            dewPointC = forecast.dewPointC,
-            useFahrenheit = useFahrenheit,
-          )
+          forecast.dewPointC?.let { dew ->
+            BlockyRealFeelVisual(
+              actualTempC = forecast.currentTempC,
+              apparentTempC = forecast.apparentTempC,
+              dewPointC = dew,
+              useFahrenheit = useFahrenheit,
+            )
+          }
         },
         expandedFacts =
           listOf(
             "ACTUAL" to "${forecast.currentTempC.toDisplayTemp(useFahrenheit)}°",
-            "DEW POINT" to "${forecast.dewPointC.toDisplayTemp(useFahrenheit)}°",
-            "HEAT STRESS" to humidityComfortLabel(forecast.humidityPercent),
+            "DEW POINT" to dewStr,
+            "HEAT STRESS" to comfortStr,
           ),
       ),
       MetricCardData(
@@ -1191,17 +1201,17 @@ private fun AtmosphericMatrixSection(
         tag = "metric_humidity",
         icon = BlockyMetricIcon.HUMIDITY,
         title = LocalizedStrings.metricHumidity(lang),
-        primaryValue = "${forecast.humidityPercent}%",
-        secondaryDetail = "Dew ${forecast.dewPointC.toDisplayTemp(useFahrenheit)}°",
-        ratio = (forecast.humidityPercent / 100f).coerceIn(0.06f, 1f),
+        primaryValue = humidityStr,
+        secondaryDetail = "Dew $dewStr",
+        ratio = ((forecast.humidityPercent ?: 0) / 100f).coerceIn(0.06f, 1f),
         expandedVisual = {
-          BlockyHumidityGaugeVisual(humidityPercent = forecast.humidityPercent)
+          forecast.humidityPercent?.let { BlockyHumidityGaugeVisual(humidityPercent = it) }
         },
         expandedFacts =
           listOf(
-            "DEW POINT" to "${forecast.dewPointC.toDisplayTemp(useFahrenheit)}°",
+            "DEW POINT" to dewStr,
             "FEELS LIKE" to "${forecast.apparentTempC.toDisplayTemp(useFahrenheit)}°",
-            "AIR FEEL" to humidityComfortLabel(forecast.humidityPercent),
+            "AIR FEEL" to comfortStr,
           ),
       ),
       MetricCardData(
@@ -1225,17 +1235,22 @@ private fun AtmosphericMatrixSection(
         tag = "metric_pressure",
         icon = BlockyMetricIcon.PRESSURE,
         title = LocalizedStrings.metricPressure(lang),
-        primaryValue = "${forecast.pressureHpa.roundToInt()} hPa",
-        secondaryDetail = "Vis ${(forecast.visibilityMeters / 1000.0).roundToInt()} km",
-        ratio = ((forecast.pressureHpa - 975.0) / 65.0).toFloat().coerceIn(0.1f, 1f),
+        primaryValue = "${pressure?.roundToInt() ?: "--"} hPa",
+        secondaryDetail = "Vis ${visibility?.let { (it / 1000.0).roundToInt() } ?: "--"} km",
+        ratio = (((pressure ?: 975.0) - 975.0) / 65.0).toFloat().coerceIn(0.1f, 1f),
         expandedVisual = {
-          BlockyBarometerVisual(pressureHpa = forecast.pressureHpa)
+          pressure?.let { BlockyBarometerVisual(pressureHpa = it) }
         },
         expandedFacts =
           listOf(
-            "SURFACE" to String.format(Locale.US, "%.1f hPa", forecast.pressureHpa),
-            "VISIBILITY" to String.format(Locale.US, "%.1f km", forecast.visibilityMeters / 1000.0),
-            "SYSTEM" to if (forecast.pressureHpa >= 1013.0) "High · Stable" else "Low · Unsettled",
+            "SURFACE" to (pressure?.let { String.format(Locale.US, "%.1f hPa", it) } ?: "--"),
+            "VISIBILITY" to visibilityStr,
+            "SYSTEM" to
+              when {
+                pressure == null -> "No data"
+                pressure >= 1013.0 -> "High · Stable"
+                else -> "Low · Unsettled"
+              },
           ),
       ),
       MetricCardData(
@@ -1281,16 +1296,21 @@ private fun AtmosphericMatrixSection(
         tag = "metric_visibility",
         icon = BlockyMetricIcon.UV,
         title = LocalizedStrings.metricVisibility(lang),
-        primaryValue = String.format(Locale.US, "%.1f km", forecast.visibilityMeters / 1000.0),
+        primaryValue = visibilityStr,
         secondaryDetail = "Atmospheric clarity",
-        ratio = ((forecast.visibilityMeters / 1000.0) / 20.0).toFloat().coerceIn(0.05f, 1f),
+        ratio = (((visibility ?: 0.0) / 1000.0) / 20.0).toFloat().coerceIn(0.05f, 1f),
         expandedVisual = {
-          BlockyVisibilityVisual(visibilityMeters = forecast.visibilityMeters)
+          visibility?.let { BlockyVisibilityVisual(visibilityMeters = it) }
         },
         expandedFacts =
           listOf(
-            "DISTANCE" to String.format(Locale.US, "%.1f km", forecast.visibilityMeters / 1000.0),
-            "CLARITY" to if (forecast.visibilityMeters >= 10000.0) "High · Unrestricted" else "Haze / Mist",
+            "DISTANCE" to visibilityStr,
+            "CLARITY" to
+              when {
+                visibility == null -> "No data"
+                visibility >= 10000.0 -> "High · Unrestricted"
+                else -> "Haze / Mist"
+              },
             "STATUS" to "Optical Clarity",
           ),
       ),
@@ -1839,8 +1859,8 @@ private fun WeeklyArchitecturalReportSection(
       daily.forEachIndexed { idx, day ->
         val isExpanded = expandedDayIndex == idx
         val swatch = tokens.blockSwatches[idx % tokens.blockSwatches.size]
-        val daySunrise = day.sunriseIso.substringAfter('T', "06:30").take(5)
-        val daySunset = day.sunsetIso.substringAfter('T', "18:00").take(5)
+        val daySunrise = clockTime(day.sunriseIso)
+        val daySunset = clockTime(day.sunsetIso)
 
         BlockyEnterReveal(index = idx + 3) {
           PixelBlockContainer(
@@ -2138,3 +2158,6 @@ private fun computeSolarProgress(sunriseIso: String?, sunsetIso: String?, timezo
   if (set <= rise) return 0.5f
   return ((now - rise).toFloat() / (set - rise).toFloat()).coerceIn(0f, 1f)
 }
+
+private fun clockTime(iso: String?): String =
+  iso?.substringAfter('T', "")?.take(5)?.ifEmpty { null } ?: "--:--"
