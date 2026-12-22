@@ -103,7 +103,7 @@ object BlockyNotificationManager {
     val title = "${forecast.cityName.uppercase()} · $currentTempStr ${forecast.condition.displayTitle}"
     val shortContent = "High: $highStr · Low: $lowStr · Feels $feelsStr"
     val expandedContent =
-      "Feels $feelsStr · AQI ${forecast.usAqi ?: 25} · Wind ${forecast.windSpeedKmh.roundToInt()} km/h · Hum ${forecast.humidityPercent}% · Barometer ${forecast.pressureHpa.roundToInt()} hPa"
+      "Feels $feelsStr · AQI ${forecast.usAqi ?: "--"} · Wind ${forecast.windSpeedKmh.roundToInt()} km/h · Hum ${forecast.humidityPercent}% · Barometer ${forecast.pressureHpa.roundToInt()} hPa"
 
     val notification =
       NotificationCompat.Builder(context, CHANNEL_PINNED_ID)
@@ -129,6 +129,15 @@ object BlockyNotificationManager {
     val notificationManager =
       context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     notificationManager.cancel(NOTIFICATION_ID_PINNED)
+  }
+
+  /** Records the alert and returns true only the first time it is seen on a given day. */
+  fun markAlertNotified(context: Context, alertId: String): Boolean {
+    val prefs = context.getSharedPreferences("blocky_alerts", Context.MODE_PRIVATE)
+    val key = "$alertId@${System.currentTimeMillis() / 86_400_000L}"
+    if (prefs.getString("last_alert", null) == key) return false
+    prefs.edit().putString("last_alert", key).apply()
+    return true
   }
 
   fun postSevereAlertNotification(

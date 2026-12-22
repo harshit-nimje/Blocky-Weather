@@ -72,11 +72,12 @@ fun PixelMatrixTemperature(
 ) {
   val tokens = LocalGridcastTokens.current
   val tempText = "$temperature°"
+  val skipMotion = reduceAnimations || LocalReduceMotion.current
 
   // Clean blocky column-sweep enter/update transition
   val sweepProgress = remember { Animatable(0f) }
-  LaunchedEffect(temperature, unitSymbol, reduceAnimations) {
-    if (reduceAnimations) {
+  LaunchedEffect(temperature, unitSymbol, skipMotion) {
+    if (skipMotion) {
       sweepProgress.snapTo(1f)
     } else {
       sweepProgress.snapTo(0.15f)
@@ -91,8 +92,8 @@ fun PixelMatrixTemperature(
   var fidgetStep by remember { mutableIntStateOf(0) }
   var tapBoostTicks by remember { mutableIntStateOf(0) }
 
-  LaunchedEffect(ecoMode, reduceAnimations) {
-    if (!reduceAnimations) {
+  LaunchedEffect(ecoMode, skipMotion) {
+    if (!skipMotion) {
       while (true) {
         delay(if (ecoMode) 900L else 480L)
         if (tapBoostTicks > 0) {

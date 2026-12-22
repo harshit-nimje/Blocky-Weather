@@ -10,6 +10,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -121,18 +122,23 @@ fun GridcastTheme(
 
   val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
   val dynamicScheme =
-    if (useDynamicTheme && supportsDynamicColor) {
-      if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-      null
+    remember(context, darkTheme, useDynamicTheme) {
+      if (useDynamicTheme && supportsDynamicColor) {
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+      } else {
+        null
+      }
     }
 
+  // The contrast search is not free; redo it only when an input changes.
   val tokens =
-    enforceDynamicTokenContrast(
-      scheme = dynamicScheme,
-      darkTheme = darkTheme,
-      weatherAccent = weatherAccent,
-    )
+    remember(dynamicScheme, darkTheme, weatherAccent) {
+      enforceDynamicTokenContrast(
+        scheme = dynamicScheme,
+        darkTheme = darkTheme,
+        weatherAccent = weatherAccent,
+      )
+    }
   val bg = tokens.background
   val surfaceTranslucent = tokens.surfaceTranslucent
   val surfaceElevated = tokens.surfaceElevated

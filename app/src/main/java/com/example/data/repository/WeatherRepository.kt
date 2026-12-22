@@ -32,6 +32,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -202,6 +203,8 @@ class WeatherRepository(
           )
         )
         Result.success(mapped.copy(isFromOfflineCache = false))
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         if (cachedForecast != null) {
           Result.success(cachedForecast.copy(isFromOfflineCache = true))

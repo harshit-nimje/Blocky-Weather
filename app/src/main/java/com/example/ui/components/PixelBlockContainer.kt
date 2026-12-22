@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalGridcastTokens
@@ -69,6 +70,12 @@ fun PixelBlockContainer(
   Box(
     modifier =
       modifier
+        // Tactile press feedback for tappable blocks (ripple is intentionally off).
+        .graphicsLayer {
+          val scale = if (onClick != null && isPressed) 0.97f else 1f
+          scaleX = scale
+          scaleY = scale
+        }
         .background(backgroundColor)
         .border(width = if (active) 1.5.dp else 1.dp, color = borderColor)
         .then(clickableModifier)

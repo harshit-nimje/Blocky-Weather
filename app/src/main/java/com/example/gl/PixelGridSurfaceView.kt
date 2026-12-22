@@ -7,6 +7,7 @@ import android.view.SurfaceHolder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -14,6 +15,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 @Composable
@@ -21,43 +23,52 @@ fun PixelGridSurfaceView(
   controller: PixelGridController,
   ecoMode: Boolean,
   targetFrameRateHz: Float = 0f,
+  obscured: Boolean = false,
+  reduceAnimations: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   val density = LocalDensity.current.density
   val lifecycleOwner = LocalLifecycleOwner.current
   val renderer = remember(controller, density) { PixelGridRenderer(controller, density) }
 
-  var surfaceViewRef: GLSurfaceView? = remember { null }
+  // Held in state so effects from later recompositions still see the view.
+  val surfaceView = remember { mutableStateOf<GLSurfaceView?>(null) }
 
-  // Only poll on-demand ticks when in battery-saver ecoMode (RENDERMODE_WHEN_DIRTY).
-  // In continuous mode, GLSurfaceView renders directly on vsync with zero UI-thread lock contention.
-  LaunchedEffect(controller, ecoMode) {
-    if (ecoMode) {
+  // The GL layer is only a backdrop, so frames are requested on demand instead of on every vsync:
+  // full rate while touch/sync effects run, ~30 fps for ambient motion, much less when covered or
+  // in eco mode, and not at all with reduced animations (state changes still request a frame).
+  LaunchedEffect(lifecycleOwner, ecoMode, obscured, reduceAnimations) {
+    if (reduceAnimations) {
+      surfaceView.value?.requestRender()
+      return@LaunchedEffect
+    }
+    lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
       while (true) {
-        delay(180L)
-        controller.advanceDiscreteTick()
+        surfaceView.value?.requestRender()
+        delay(
+          when {
+            ecoMode -> ECO_FRAME_MS
+            obscured -> OBSCURED_FRAME_MS
+            controller.isInteracting() -> ACTIVE_FRAME_MS
+            else -> AMBIENT_FRAME_MS
+          }
+        )
       }
     }
   }
 
-  LaunchedEffect(ecoMode, targetFrameRateHz) {
-    surfaceViewRef?.let { view ->
-      view.renderMode =
-        if (ecoMode) GLSurfaceView.RENDERMODE_WHEN_DIRTY else GLSurfaceView.RENDERMODE_CONTINUOUSLY
-      applySurfaceFrameRateHint(view, targetFrameRateHz)
-      view.requestRender()
-    }
+  LaunchedEffect(targetFrameRateHz) {
+    surfaceView.value?.let { applySurfaceFrameRateHint(it, targetFrameRateHz) }
   }
 
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
         Lifecycle.Event.ON_RESUME -> {
-          surfaceViewRef?.onResume()
-          surfaceViewRef?.let { applySurfaceFrameRateHint(it, targetFrameRateHz) }
-          surfaceViewRef?.requestRender()
+          surfaceView.value?.onResume()
+          surfaceView.value?.requestRender()
         }
-        Lifecycle.Event.ON_PAUSE -> surfaceViewRef?.onPause()
+        Lifecycle.Event.ON_PAUSE -> surfaceView.value?.onPause()
         else -> Unit
       }
     }
@@ -65,7 +76,7 @@ fun PixelGridSurfaceView(
     onDispose {
       controller.attachRenderCallback(null)
       lifecycleOwner.lifecycle.removeObserver(observer)
-      surfaceViewRef?.onPause()
+      surfaceView.value?.onPause()
     }
   }
 
@@ -88,24 +99,24 @@ fun PixelGridSurfaceView(
           }
         )
         setRenderer(renderer)
-        renderMode =
-          if (ecoMode) GLSurfaceView.RENDERMODE_WHEN_DIRTY
-          else GLSurfaceView.RENDERMODE_CONTINUOUSLY
-        surfaceViewRef = this
+        renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+        surfaceView.value = this
         controller.attachRenderCallback { requestRender() }
         requestRender()
       }
     },
     modifier = modifier,
     update = { view ->
-      surfaceViewRef = view
-      view.renderMode =
-        if (ecoMode) GLSurfaceView.RENDERMODE_WHEN_DIRTY else GLSurfaceView.RENDERMODE_CONTINUOUSLY
-      applySurfaceFrameRateHint(view, targetFrameRateHz)
+      surfaceView.value = view
       controller.attachRenderCallback { view.requestRender() }
     },
   )
 }
+
+private const val ACTIVE_FRAME_MS = 8L
+private const val AMBIENT_FRAME_MS = 33L
+private const val OBSCURED_FRAME_MS = 100L
+private const val ECO_FRAME_MS = 180L
 
 private fun applySurfaceFrameRateHint(view: GLSurfaceView, targetFrameRateHz: Float) {
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

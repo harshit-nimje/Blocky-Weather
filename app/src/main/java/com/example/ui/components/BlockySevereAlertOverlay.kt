@@ -32,6 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -59,18 +61,9 @@ fun BlockySevereAlertOverlay(
 ) {
   val tokens = LocalGridcastTokens.current
 
-  val infiniteTransition = rememberInfiniteTransition(label = "hazard_pulse")
-  val pulseAlpha by
-    infiniteTransition.animateFloat(
-      initialValue = 0.70f,
-      targetValue = 1.0f,
-      animationSpec =
-        infiniteRepeatable(
-          animation = tween(durationMillis = 680, easing = FastOutSlowInEasing),
-          repeatMode = RepeatMode.Reverse,
-        ),
-      label = "hazard_pulse_alpha",
-    )
+  // Keeps the card content around while the exit animation runs.
+  val lastAlert = remember { mutableStateOf(alert) }
+  if (alert != null) lastAlert.value = alert
 
   AnimatedVisibility(
     visible = alert != null,
@@ -84,9 +77,23 @@ fun BlockySevereAlertOverlay(
         fadeOut(tween(200)),
     modifier = modifier,
   ) {
-    if (alert != null) {
+    val shown = lastAlert.value
+    if (shown != null) {
+      val infiniteTransition = rememberInfiniteTransition(label = "hazard_pulse")
+      val pulseAlpha by
+        infiniteTransition.animateFloat(
+          initialValue = 0.70f,
+          targetValue = 1.0f,
+          animationSpec =
+            infiniteRepeatable(
+              animation = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+              repeatMode = RepeatMode.Reverse,
+            ),
+          label = "hazard_pulse_alpha",
+        )
+
       val alertColor =
-        when (alert.severity) {
+        when (shown.severity) {
           AlertSeverity.CRITICAL -> Color(0xFFEF4444)
           AlertSeverity.WARNING -> Color(0xFFF97316)
           AlertSeverity.ADVISORY -> Color(0xFFEAB308)
@@ -125,7 +132,7 @@ fun BlockySevereAlertOverlay(
                     .background(alertColor.copy(alpha = pulseAlpha))
               )
               Text(
-                text = "⚡ MATRIX HAZARD ALERT · ${alert.severity.label}",
+                text = "⚡ MATRIX HAZARD ALERT · ${shown.severity.label}",
                 style =
                   MaterialTheme.typography.labelMedium.copy(
                     fontFamily = SilkscreenFontFamily,
@@ -146,7 +153,7 @@ fun BlockySevereAlertOverlay(
                   .padding(horizontal = 7.dp, vertical = 3.dp)
             ) {
               Text(
-                text = "HAZARD CAUSE: ${alert.category}",
+                text = "HAZARD CAUSE: ${shown.category}",
                 style = MaterialTheme.typography.labelSmall.copy(
                   fontFamily = SilkscreenFontFamily,
                   fontSize = 9.sp,
@@ -163,7 +170,7 @@ fun BlockySevereAlertOverlay(
           // Main High-Contrast Title & Description
           Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-              text = alert.title,
+              text = shown.title,
               style =
                 MaterialTheme.typography.titleMedium.copy(
                   fontFamily = SilkscreenFontFamily,
@@ -174,7 +181,7 @@ fun BlockySevereAlertOverlay(
             )
 
             Text(
-              text = alert.description,
+              text = shown.description,
               style =
                 MaterialTheme.typography.bodyMedium.copy(
                   fontSize = 12.sp,
@@ -185,7 +192,7 @@ fun BlockySevereAlertOverlay(
           }
 
           // Emergency Safety Action Checklist
-          val safetyTips = getEmergencySafetyChecklist(alert)
+          val safetyTips = getEmergencySafetyChecklist(shown)
           if (safetyTips.isNotEmpty()) {
             Column(
               modifier =
@@ -238,8 +245,8 @@ fun BlockySevereAlertOverlay(
               isHighlighted = true,
               contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
               onClick = {
-                onInspectMetric(alert.metricTag)
-                onDismissAlert(alert.id)
+                onInspectMetric(shown.metricTag)
+                onDismissAlert(shown.id)
               },
             ) {
               Text(
@@ -264,7 +271,7 @@ fun BlockySevereAlertOverlay(
                 ),
               color = alertColor,
               modifier =
-                Modifier.clickable { onDismissAlert(alert.id) }
+                Modifier.clickable { onDismissAlert(shown.id) }
                   .padding(horizontal = 8.dp, vertical = 6.dp)
                   .testTag("alert_acknowledge_button"),
             )
